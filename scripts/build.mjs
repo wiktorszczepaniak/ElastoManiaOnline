@@ -12,7 +12,7 @@ function once(src,from,to){if(src.split(from).length!==2)throw Error('Upstream p
 const edit=async(file,fn)=>{const p=resolve(out,file);await writeFile(p,fn(await readFile(p,'utf8')));};
 await edit('index.html',s=>{
   s=s.replace(/^.*cdn\.logview\.ru.*\n/gm,'').replace(/^.*<link[^>]+(?:icon|apple-touch-icon)[^>]*>.*\n/gm,'');
-  s=once(s,'<script src="js/vec.js?v=29"></script>','<script src="/online.js"></script>\n<script src="js/vec.js?v=29"></script>');
+  s=once(s,'<script src="js/vec.js?v=29"></script>','<script src="/importer.js"></script>\n<script src="/online.js"></script>\n<script src="js/vec.js?v=29"></script>');
   return once(s,'EM.Main.boot(document.getElementById("game"));','ElmaOnline.boot(() => EM.Main.boot(document.getElementById("game")));');
 });
 await edit('js/lgr.js',s=>once(s,'img.src = BASE + (name === "sky" ? "sky4.png" : name + ".png");','img.src = ElmaOnline.assetURL(BASE + (name === "sky" ? "sky4.png" : name + ".png"));'));
@@ -27,3 +27,8 @@ await edit('js/main.js',s=>{
   return s;
 });
 console.log('Pinned engine code ready. No lev/art/rec/snd files downloaded.');
+// Derive comparison fingerprints only; do not retain copyrighted level bytes.
+await import('../public/importer.js');
+const canonical={};
+for(let start=1;start<=54;start+=8){await Promise.all(Array.from({length:Math.min(8,55-start)},async(_,i)=>{const path='lev/QWQUU'+String(start+i).padStart(3,'0')+'.LEV';const r=await fetch(base+path);if(!r.ok)throw Error('Level fingerprint: '+r.status);canonical[path]=await globalThis.ElmaImport.fingerprint(new Uint8Array(await r.arrayBuffer()));}));}
+await writeFile(resolve('generated-classics.mjs'),'export const classics='+JSON.stringify(Object.fromEntries(Object.entries(canonical).sort()))+';\n');

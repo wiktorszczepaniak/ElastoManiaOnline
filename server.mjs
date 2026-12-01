@@ -3,7 +3,7 @@ import {readFile,stat} from 'node:fs/promises';
 import {resolve,extname,sep} from 'node:path';
 import pg from 'pg';
 import {ENGINE,token,hash,secretMatch,passwordHash,passwordOK,validNick,validLevel,validHash,validateRun,general} from './core.mjs';
-import {classics} from './classics.mjs';
+const {classics}=await import('./generated-classics.mjs');
 const {Pool}=pg;
 const {DATABASE_URL,GATE_PASSWORD,PORT=10000,NODE_ENV}=process.env;
 if(!DATABASE_URL||!GATE_PASSWORD)throw Error('DATABASE_URL and GATE_PASSWORD required');
