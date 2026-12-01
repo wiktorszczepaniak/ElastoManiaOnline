@@ -49,5 +49,6 @@
   for(const f of files){if(/^lost\d{2}\.lev$/i.test(f.name)){const n='lev/li/'+f.name;pack.set(n.toLowerCase(),f);try{levelNames[n]=text(new Uint8Array(await f.arrayBuffer()),43,51);}catch{}}}
   pack.set('lev/names.json',new Blob([JSON.stringify(levelNames)],{type:'application/json'}));return pack;
  }
- globalThis.ElmaImport={importFolder,geometry,fingerprint,lebToLev,resEntries};
+ async function classicFingerprints(bytes){const entries=resEntries(bytes),result={};for(let i=0;i<internalNames.length;i++){const raw=entries.get(internalNames[i]+'.leb');check(raw,'Missing classic level '+(i+1));const path='lev/QWQUU'+String(i+1).padStart(3,'0')+'.LEV';result[path]=await fingerprint(lebToLev(raw,''));}check(Object.keys(result).length===54,'Expected 54 internal levels');return result;}
+ globalThis.ElmaImport={importFolder,geometry,fingerprint,lebToLev,resEntries,classicFingerprints};
 })();

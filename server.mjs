@@ -4,12 +4,14 @@ import {resolve,extname,sep} from 'node:path';
 import pg from 'pg';
 import {packStatus,importArchive,getAsset} from './asset-server.mjs';
 import {ENGINE,token,hash,secretMatch,passwordHash,passwordOK,validNick,validLevel,validHash,validateRun,general} from './core.mjs';
-const {classics}=await import('./generated-classics.mjs');
+let {classics}=await import('./generated-classics.mjs');
 const {Pool}=pg;
 const {DATABASE_URL,GATE_PASSWORD,PORT=10000,NODE_ENV}=process.env;
 if(!DATABASE_URL||!GATE_PASSWORD)throw Error('DATABASE_URL and GATE_PASSWORD required');
 const pool=new Pool({connectionString:DATABASE_URL,max:5});
 await pool.query(await readFile(new URL('./schema.sql',import.meta.url),'utf8'));
+const installed=await pool.query("SELECT data FROM game_assets WHERE name='elma.res'");
+if(installed.rowCount){classics=await globalThis.ElmaImport.classicFingerprints(new Uint8Array(installed.rows[0].data));console.log('Verified '+Object.keys(classics).length+' installed level fingerprints');}
 const root=resolve('public');
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.txt':'text/plain; charset=utf-8','.json':'application/json'};
 const fail=(status,message)=>Object.assign(new Error(message),{status});
@@ -34,7 +36,7 @@ const server=http.createServer(async(req,res)=>{
  if(path==='/favicon.ico'&&method==='GET'){res.writeHead(204);return res.end();}
  if(path==='/setup'&&method==='GET')return await staticFile(res,'/setup.html');
  if(path==='/api/assets/status'&&method==='GET')return send(res,200,await packStatus(pool));
- if(path==='/api/assets/import'&&method==='POST'){rate(req,'asset-import',5,60000);return send(res,200,await importArchive(req,pool));}
+ if(path==='/api/assets/import'&&method==='POST'){rate(req,'asset-import',5,60000);const result=await importArchive(req,pool);classics=await globalThis.ElmaImport.classicFingerprints(new Uint8Array(await getAsset(pool,'elma.res')));return send(res,200,result);}
  if(path.startsWith('/api/assets/file/')&&method==='GET'){const b=await getAsset(pool,path.slice('/api/assets/file/'.length));res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':b.length});return res.end(b);}
  if(path==='/'){res.writeHead(302,{Location:'/game/index.html'});return res.end();}
  if(method==='GET'&&!path.startsWith('/api/'))return await staticFile(res,path);
@@ -48,7 +50,7 @@ const server=http.createServer(async(req,res)=>{
  if(path==='/api/logout'&&method==='POST'){await pool.query('DELETE FROM sessions WHERE token_hash=$1',[hash(c.elma_session)]);res.setHeader('Set-Cookie',cookie('elma_session','',0));return send(res,200,{ok:true});}
  if(path==='/api/ticket'&&method==='POST'){rate(req,'ticket',240,60000);const b=await json(req,4096);if(!/^[0-9a-f-]{36}$/.test(b.id||''))throw fail(400,'Nieprawidłowy identyfikator');await pool.query('INSERT INTO tickets(id,player_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[b.id,p.id]);return send(res,200,{ok:true});}
  if(path==='/api/run'&&method==='POST'){
- rate(req,'run',90,60000);const b=await json(req);let time;try{time=validateRun(b);}catch(e){throw fail(400,e.message);}
+ rate(req,'run',90,60000);const b=await json(req);let time;try{time=validateRun(b);if(classics[b.level]!==b.levelHash)throw Error('Niezgodna wersja trasy');}catch(e){throw fail(400,e.message);}
  const verified=false;const db=await pool.connect();try{await db.query('BEGIN');const ticket=(await db.query('SELECT player_id,extract(epoch from now()-started_at) elapsed FROM tickets WHERE id=$1 FOR UPDATE',[b.id])).rows[0];
  if(!ticket||String(ticket.player_id)!==String(p.id)||+ticket.elapsed+2<time/100||+ticket.elapsed>7200)throw fail(400,'Nieprawidłowa sesja przejazdu');
  const created=await db.query('INSERT INTO attempts(id,player_id,level,level_hash,engine,time_cs,verified,replay) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING RETURNING id',[b.id,p.id,b.level,b.levelHash,ENGINE,time,verified,JSON.stringify(b.replay)]);
