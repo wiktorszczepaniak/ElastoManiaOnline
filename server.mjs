@@ -20,7 +20,8 @@ const limiter=new Map();function rate(req,key,n,ms){const ip=req.socket.remoteAd
 async function user(c){if(!/^[a-f0-9]{64}$/.test(c.elma_session||''))return null;const q=await pool.query('SELECT p.id,p.nick,p.created_at,p.settings FROM sessions s JOIN players p ON p.id=s.player_id WHERE s.token_hash=$1 AND s.expires_at>now()',[hash(c.elma_session)]);return q.rows[0]||null;}
 async function gate(c){if(!/^[a-f0-9]{64}$/.test(c.elma_gate||''))return false;return (await pool.query('SELECT 1 FROM gates WHERE token_hash=$1 AND expires_at>now()',[hash(c.elma_gate)])).rowCount>0;}
 const ranked='SELECT b.*,p.nick,row_number() OVER(PARTITION BY level,level_hash,engine,verified ORDER BY time_cs,created_at,player_id) rank FROM bests b JOIN players p ON p.id=b.player_id WHERE engine=$1 AND verified=$2';
-async function staticFile(res,path){const file=resolve(root,'.'+path);if(!file.startsWith(root+sep))throw fail(404,'Nie ma pliku');if(!mime[extname(file)]&&!file.endsWith('/LICENSE'))throw fail(404,'Nie ma pliku');let s;try{s=await stat(file);}catch{throw fail(404,'Nie ma pliku');}if(!s.isFile())throw fail(404,'Nie ma pliku');res.writeHead(200,{'Content-Type':mime[extname(file)]||'text/plain'});res.end(await readFile(file));}
+async function staticFile(res,path){const file=resolve(root,'.'+path);if(!file.startsWith(root+sep))throw fail(404,'Nie ma pliku');if(!mime[extname(file)]&&!file.endsWith('/LICENSE'))throw fail(404,'Nie ma pliku');let s;try{s=await stat(file);}catch{throw fail(404,'Nie ma pliku');}if(!s.isFile())throw fail(404,'Nie ma pliku');const bytes=await readFile(file);res.writeHead(200,{'Content-Type':mime[extname(file)]||'text/plain'});res.end(bytes);}
+pool.on('error',e=>console.error('Database pool error:',e.code||e.name));
 const server=http.createServer(async(req,res)=>{
  res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Frame-Options','DENY');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
  try{
@@ -28,9 +29,10 @@ const server=http.createServer(async(req,res)=>{
  if(method==='POST'&&(req.headers['sec-fetch-site']==='cross-site'||(req.headers.origin&&new URL(req.headers.origin).host!==req.headers.host)))throw fail(403,'Nieprawidłowe źródło');
  if(path==='/health'&&method==='GET'){await pool.query('SELECT 1');return send(res,200,{ok:true,engine:ENGINE});}
  if(path==='/gate'&&method==='POST'){rate(req,'gate',30,60000);const b=await json(req,4096);if(!secretMatch(b.password,GATE_PASSWORD))throw fail(403,'Nieprawidłowe hasło');const t=token();await pool.query("INSERT INTO gates VALUES($1,now()+interval '30 days')",[hash(t)]);res.setHeader('Set-Cookie',cookie('elma_gate',t,2592000));return send(res,200,{ok:true});}
- if(!(await gate(c))){if(method==='GET'&&(path==='/'||path==='/gate.html'))return staticFile(res,'/gate.html');throw fail(403,'Podaj hasło do gry');}
+ if(!(await gate(c))){if(method==='GET'&&(path==='/'||path==='/gate.html'))return await staticFile(res,'/gate.html');throw fail(403,'Podaj hasło do gry');}
+ if(path==='/favicon.ico'&&method==='GET'){res.writeHead(204);return res.end();}
  if(path==='/'){res.writeHead(302,{Location:'/game/index.html'});return res.end();}
- if(method==='GET'&&!path.startsWith('/api/'))return staticFile(res,path);
+ if(method==='GET'&&!path.startsWith('/api/'))return await staticFile(res,path);
  if(path==='/api/auth'&&method==='POST'){rate(req,'auth',40,60000);const b=await json(req,4096);if(!validNick(b.nick)||typeof b.password!=='string'||b.password.length<8||b.password.length>128)throw fail(400,'Nick 3–24 znaki, hasło minimum 8 znaków');let p;
  if(b.register===true){try{p=(await pool.query('INSERT INTO players(nick,password_hash) VALUES($1,$2) RETURNING id,nick',[b.nick,passwordHash(b.password)])).rows[0];}catch(e){if(e.code==='23505')throw fail(409,'Nick zajęty');throw e;}}
  else{p=(await pool.query('SELECT * FROM players WHERE lower(nick)=lower($1)',[b.nick])).rows[0];if(!p||!passwordOK(b.password,p.password_hash))throw fail(401,'Błędne dane');}
