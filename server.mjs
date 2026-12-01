@@ -2,6 +2,7 @@ import http from 'node:http';
 import {readFile,stat} from 'node:fs/promises';
 import {resolve,extname,sep} from 'node:path';
 import pg from 'pg';
+import {packStatus,importArchive,getAsset} from './asset-server.mjs';
 import {ENGINE,token,hash,secretMatch,passwordHash,passwordOK,validNick,validLevel,validHash,validateRun,general} from './core.mjs';
 const {classics}=await import('./generated-classics.mjs');
 const {Pool}=pg;
@@ -31,6 +32,10 @@ const server=http.createServer(async(req,res)=>{
  if(path==='/gate'&&method==='POST'){rate(req,'gate',30,60000);const b=await json(req,4096);if(!secretMatch(b.password,GATE_PASSWORD))throw fail(403,'Nieprawidłowe hasło');const t=token();await pool.query("INSERT INTO gates VALUES($1,now()+interval '30 days')",[hash(t)]);res.setHeader('Set-Cookie',cookie('elma_gate',t,2592000));return send(res,200,{ok:true});}
  if(!(await gate(c))){if(method==='GET'&&(path==='/'||path==='/gate.html'))return await staticFile(res,'/gate.html');throw fail(403,'Podaj hasło do gry');}
  if(path==='/favicon.ico'&&method==='GET'){res.writeHead(204);return res.end();}
+ if(path==='/setup'&&method==='GET')return await staticFile(res,'/setup.html');
+ if(path==='/api/assets/status'&&method==='GET')return send(res,200,await packStatus(pool));
+ if(path==='/api/assets/import'&&method==='POST'){rate(req,'asset-import',5,60000);return send(res,200,await importArchive(req,pool));}
+ if(path.startsWith('/api/assets/file/')&&method==='GET'){const b=await getAsset(pool,path.slice('/api/assets/file/'.length));res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':b.length});return res.end(b);}
  if(path==='/'){res.writeHead(302,{Location:'/game/index.html'});return res.end();}
  if(method==='GET'&&!path.startsWith('/api/'))return await staticFile(res,path);
  if(path==='/api/auth'&&method==='POST'){rate(req,'auth',40,60000);const b=await json(req,4096);if(!validNick(b.nick)||typeof b.password!=='string'||b.password.length<8||b.password.length>128)throw fail(400,'Nick 3–24 znaki, hasło minimum 8 znaków');let p;

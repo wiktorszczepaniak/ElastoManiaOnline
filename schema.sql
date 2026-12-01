@@ -6,3 +6,4 @@ CREATE TABLE IF NOT EXISTS bests (player_id bigint NOT NULL REFERENCES players, 
 CREATE INDEX IF NOT EXISTS bests_lookup ON bests(level,level_hash,engine,verified,time_cs,created_at);
 CREATE TABLE IF NOT EXISTS gates (token_hash text PRIMARY KEY, expires_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS tickets (id uuid PRIMARY KEY, player_id bigint NOT NULL REFERENCES players, started_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS game_assets (name text PRIMARY KEY CHECK(name IN ('elma.res','default.lgr')), data bytea NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
