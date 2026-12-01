@@ -1,0 +1,11 @@
+node_modules/
+public/game/
+.env
+*.lev
+*.LEV
+*.lgr
+*.LGR
+*.rec
+*.wav
+backups/
+*.dump
